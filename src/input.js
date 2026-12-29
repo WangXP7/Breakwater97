@@ -28,8 +28,8 @@ export function initControls(canvas, api) {
 
   function press(id, action) {
     if (hold.has(action)) down.set(id, action);
-    // Capture even very short punches between two frames.
-    if (!hold.has(action) || action === 'attack') taps.add(action);
+    // Keep quick punches and parries when the button is released between frames.
+    if (!hold.has(action) || action === 'attack' || action === 'guard') taps.add(action);
   }
   function release(id) {
     down.delete(id);

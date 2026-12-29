@@ -1,11 +1,12 @@
 import {drawFighter} from './fighters.js'
+import {volleySpread,shotAngle} from './combat.js'
 
 const TAU=Math.PI*2, ink='#140f27', ice='#62f8ff', gold='#ffe263', red='#ff3b51'
 const contexts=new WeakMap()
 const unit=t=>Math.max(0,Math.min(1,t))
 const ease=t=>1-(1-t)**3
 const rand=n=>(Math.sin(n*103.81)*456.23)%1*.5+.5
-const height=a=>({tank:189,girl:167,boss:201,punk:170}[a.kind]||176)
+const height=a=>({tank:195,girl:171,boss:205,punk:174}[a.kind]||181)
 
 function poly(c,color,...points) {
   c.beginPath()
@@ -43,6 +44,37 @@ function text(c,str,x,y,color,size,outline=4) {
   c.fillText(str,x,y)
 }
 
+// A few small glints on the wet floor give each location its own rhythm.
+function weather(c,stage,t) {
+  const district=Math.min(2,Math.floor((stage-1)/9))
+  c.save()
+  if(district===0){
+    for(let i=0;i<19;i++){
+      const x=641+(rand(i+50)-.5)*186,y=325+rand(i+81)*237
+      const alpha=.5+.5*Math.sin(t*2.7+i*.97)
+      const length=(6+rand(i+5)*22)*alpha
+      c.globalAlpha=.23+alpha*.39
+      poly(c,i%2?'#fff1b5':'#ffa046',x-length,y,x+length,y-1,x,y+1.8)
+    }
+  }else{
+    const roof=district===2
+    for(let j=0;j<(roof?33:17);j++){
+      const k=(t*(roof?.65:.44)+rand(j+21))%1
+      const x=26+1226*rand(j+54),y=414+rand(j+89)*232
+      c.globalAlpha=.43*(1-k)
+      ellipse(c,x,y,1+k*(roof?21:13),null,roof?'#8aaaff':j%2?'#ef84af':'#8dffff',1,1+k*3.1)
+    }
+    if(roof) {
+      c.globalAlpha=.3
+      for(let i=0;i<38;i++){
+        const x=(1320+rand(i+35)*1280-t*114%1320)%1320,y=(t*502+rand(i+8)*736)%736
+        poly(c,'#abcaff',x,y,x-4,y+15,x-2,y+14)
+      }
+    }
+  }
+  c.restore()
+}
+
 function shadow(c,x,y,r) {
   c.save()
   c.translate(x,y+1)
@@ -71,17 +103,52 @@ function meter(c,x,y,ratio,armor=0) {
   c.restore()
 }
 
+// Project each telegraphed projectile onto the same floor plane used by the simulation.
+function lane(c,a,theta,length,k,t,center) {
+  const tint=k>.77?'#ffdf91':'#ff6670'
+  c.save()
+  c.translate(a.x,a.y)
+  c.scale(1,1/1.8)
+  c.rotate(theta)
+  const brush=c.createLinearGradient(0,0,length,0)
+  brush.addColorStop(0,'#ff22420a')
+  brush.addColorStop(.26,'#ff22423e')
+  brush.addColorStop(.76,'#ff224230')
+  brush.addColorStop(1,'#ff224200')
+  c.fillStyle=brush
+  c.fillRect(0,-17,length,34)
+  c.lineWidth=center?3.5:2.4
+  c.strokeStyle=tint
+  c.setLineDash([13,9])
+  c.lineDashOffset=-t*73
+  c.beginPath()
+  c.moveTo(0,0);c.lineTo(length*.94,0);c.stroke()
+  for(let n=0;n<3;n++){
+    const x=length*(.19+n*.23+(t*1.25%1)*.18)
+    poly(c,tint,x-9,-10,x+9,0,x-9,10,x-3,0)
+  }
+  c.restore()
+}
+
 function warning(c,a,t) {
   const {x,y,r}=a.warn
   const k=unit(a.windup), tint=k>.77?'#ffcb75':red
   c.save()
   if(a.motion?.ranged) {
-    c.strokeStyle='#ff506a'
-    c.setLineDash([11,6])
-    c.lineDashOffset=-t*60
-    c.lineWidth=2.5
-    c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(x,y); c.stroke()
-    c.setLineDash([])
+    c.save()
+    c.beginPath();c.rect(0,342,1280,315);c.clip()
+    const spread=volleySpread(a)
+    const len=Math.min(825,Math.max(315,Math.hypot(a.x-x,(a.y-y)*1.8)+162))
+    for(let i=-spread;i<=spread;i++)lane(c,a,shotAngle(a.motion.angle,i),len,k,t,i===0)
+    c.restore()
+    ellipse(c,x,y,46,'#ed173343','#580f25',5)
+    ellipse(c,x,y,46,null,tint,2.4)
+    ellipse(c,x,y,46*k,'#ff5d4c55',tint,1)
+    c.restore()
+    return
+  }
+  if(a.motion?.ring&&a.rage&&a.variant===2){
+    for(let j=0;j<10;j++)lane(c,a,j*Math.PI/5,r+90,k,t,false)
   }
   ellipse(c,x,y,r,'#ed173339','#75162d',6)
   ellipse(c,x,y,r,null,tint,2.5)
@@ -181,25 +248,26 @@ function prop(c,o,time) {
 }
 
 // Reuse a transparent sprite once for the body, hit tint and floor reflection.
-function sprite(cache,a,t) {
+function sprite(cache,a,t,pose) {
   let tile=cache.tiles.get(a)
   if(!tile) {
-    const surface=typeof OffscreenCanvas==='function' ? new OffscreenCanvas(320,244) : document.createElement('canvas')
-    surface.width=320; surface.height=244
+    const surface=typeof OffscreenCanvas==='function' ? new OffscreenCanvas(1,1) : document.createElement('canvas')
+    surface.width=368*cache.res;surface.height=248*cache.res
     tile=surface.getContext('2d')
     cache.tiles.set(a,tile)
   }
-  tile.clearRect(0,0,320,244)
+  tile.setTransform(cache.res,0,0,cache.res,0,0)
+  tile.clearRect(0,0,368,248)
   tile.save()
-  tile.translate(160,212)
-  drawFighter(tile,a,t)
+  tile.translate(184,220)
+  drawFighter(tile,pose,t)
   tile.restore()
-  if(a.flash>0) {
+  if(pose.flash>0) {
     tile.save()
     tile.globalCompositeOperation='source-atop'
-    tile.globalAlpha=Math.min(.78,a.flash*7)
+    tile.globalAlpha=Math.min(.78,pose.flash*7)
     tile.fillStyle='#fff5c6'
-    tile.fillRect(0,0,320,244)
+    tile.fillRect(0,0,368,248)
     tile.restore()
   }
   return tile.canvas
@@ -219,12 +287,17 @@ function figure(c,a,isPlayer,frame,t) {
       poly(c,color+'ce',x,y,x+3,y-11,x-1,y-27,x-2,y-6)
     }
   }
-  c.drawImage(frame,-160,-212)
+  c.drawImage(frame,-184,-220,368,248)
   if(a.anim==='guard') {
     c.scale(a.face,1)
+    const windowLeft=unit(1-a.guardTime/.205)
     c.strokeStyle=ice; c.lineWidth=3
     c.beginPath(); c.arc(-2,-95,71,-.87,.87); c.stroke()
     poly(c,ice+'46',44,-149,68,-123,69,-69,43,-45)
+    if(windowLeft>0){
+      c.strokeStyle='#fff4ab';c.lineWidth=4
+      c.beginPath();c.arc(-2,-95,77,-.87,.87*2*windowLeft-.87);c.stroke()
+    }
     c.scale(a.face,1)
   }
   if(a.anim==='heal') {
@@ -253,7 +326,7 @@ function marker(c,a,isPlayer,t) {
   }
 }
 
-const durations={hit:.65,tag:.78,slash:.155,burst:.37,guard:.23,dash:.26,coin:.64,ko:.4,ult:.41,skill:.24}
+const durations={perfect:.42,reply:.33,hit:.65,tag:.78,slash:.155,burst:.37,guard:.23,dash:.26,coin:.64,ko:.4,ult:.41,skill:.24}
 function update(cache,f,dt,events) {
   cache.kick=Math.max(0,cache.kick-dt*53)
   cache.trail=Math.max(0,cache.trail-dt)
@@ -261,10 +334,12 @@ function update(cache,f,dt,events) {
   cache.fx=cache.fx.filter(e=>e.age<e.life)
   for(const e of events) {
     if(!durations[e.type]) continue
+    // These prompts have a dedicated, stable slot below the portrait.
+    if(e.type==='tag'&&['精准防守','擦身','反击','追击'].includes(e.value))continue
     let side=0
     if(e.type==='hit' || e.type==='tag') {
       const n=cache.fx.filter(b=>b.type===e.type && Math.abs(e.x-b.x)<73 && Math.abs(e.y-b.y)<88 && b.age<.45).length
-      side=n%3===1?-42:n%3===2?42:0
+      side=e.type==='tag'?(n%2?-91:0):n%3===1?-55:n%3===2?48:0
     }
     const kick=e.type==='ult'?10:e.type==='burst'?7:e.type==='hit'?(e.crit||e.value>45?6:3):e.type==='guard'?4:0
     cache.kick=Math.max(cache.kick,kick)
@@ -272,7 +347,7 @@ function update(cache,f,dt,events) {
   }
   const p=f.p
   if(!cache.trail && (p.anim==='dash'||p.anim==='heavy' && p.phase<.42 ||p.anim==='run' && p.regenDelay>.2)) {
-    cache.fx.push({type:'echo',x:p.x,y:p.y,pose:{kind:p.kind,face:p.face,anim:p.anim,phase:p.phase},age:0,life:.17})
+    cache.fx.push({type:'echo',x:p.x,y:p.y,pose:{kind:p.kind,variant:p.variant,face:p.face,anim:p.anim,phase:p.phase,stride:p.stride,motion:{tech:p.motion?.tech,slam:p.motion?.slam}},age:0,life:.17})
     cache.trail=.04
   }
 }
@@ -294,13 +369,14 @@ function debugFloor(c,f) {
 /** Draw the simulation over the stage. Coordinates are the actors' ground contact. */
 export function drawArena(c,f,time,dt,events=[],shake=true,debug=false) {
   let cache=contexts.get(c)
-  if(cache?.fight!==f) {
-    cache={fight:f,tiles:new WeakMap(),fx:[],id:0,kick:0,trail:0}
+  const res=c.canvas.width>1280?2:1
+  if(cache?.fight!==f || cache.res!==res) {
+    cache={fight:f,res,ending:0,tiles:new WeakMap(),fx:[],id:0,kick:0,trail:0}
     contexts.set(c,cache)
   }
   update(cache,f,Math.min(.1,Math.max(0,dt)),events)
   c.save()
-  c.imageSmoothingEnabled=false
+  c.imageSmoothingEnabled=true
   if(shake && cache.kick>0) {
     c.translate(Math.round(Math.sin(time*159)*cache.kick),Math.round(Math.cos(time*123)*cache.kick*.55))
   }
@@ -312,32 +388,47 @@ export function drawArena(c,f,time,dt,events=[],shake=true,debug=false) {
     c.fillRect(-12,-12,1304,744)
     c.restore()
   }
+  // Let the final knockdown play out visually without advancing timers or awarding a second hit.
+  const over=f.won||f.lost
+  if(over)cache.ending+=dt
+  weather(c,f.opts.stage,time)
   const actors=[f.p,...f.enemies]
+  const poses=new Map()
   const sprites=new Map()
   for(const a of actors) {
-    const frame=sprite(cache,a,time)
+    let pose=a
+    if(over) {
+      const phase=a.hp<=0 ? unit((a===f.p?0:a.phase)+cache.ending/.58)
+        : a.motion?unit(a.phase+cache.ending/Math.max(.2,a.motion.duration)):1
+      pose={...a,phase,flash:Math.max(0,a.flash-cache.ending),windup:0}
+      if(a.hp>0 && phase===1){pose.anim='idle';pose.phase=0}
+    }
+    poses.set(a,pose)
+    const frame=sprite(cache,a,time,pose)
     sprites.set(a,frame)
     c.save()
     c.translate(a.x,a.y)
     c.scale(1,-.52)
-    c.globalAlpha=.135
-    c.drawImage(frame,-160,-212)
+    c.globalAlpha=.135*(a.hp<=0&&a!==f.p?unit((1-pose.phase)*3.6):1)
+    c.drawImage(frame,-184,-220,368,248)
     c.restore()
-    shadow(c,a.x,a.y,74)
+    if(a.hp>0||a===f.p||pose.phase<.94)shadow(c,a.x,a.y,74)
   }
   const items=[]
   for(const o of f.objects) {
     if(o.kind==='coin'||o.kind==='tower'||o.kind==='drone') items.push(o)
     if(o.kind!=='coin' && o.kind!=='tower') area(c,o,time)
   }
-  for(const a of f.enemies) if(a.warn) warning(c,a,time)
+  for(const a of f.enemies) if(!over&&a.warn) warning(c,a,time)
   for(const e of cache.fx) if(e.type==='echo'||e.type==='dash') effect(c,e,time)
   for(const a of [...actors,...items].sort((a,b)=>a.y-b.y)) {
-    if(sprites.has(a)) figure(c,a,a===f.p,sprites.get(a),time)
+    if(sprites.has(a)) figure(c,poses.get(a),a===f.p,sprites.get(a),time)
     else prop(c,a,time)
   }
-  for(const s of f.shots) projectile(c,s,time)
-  for(const a of actors) marker(c,a,a===f.p,time)
+  if(!over){
+    for(const s of f.shots) projectile(c,s,time)
+    for(const a of actors) marker(c,a,a===f.p,time)
+  }
   for(const e of cache.fx) if(e.type!=='echo' && e.type!=='dash') effect(c,e,time)
   if(debug) debugFloor(c,f)
   c.restore()
@@ -397,7 +488,15 @@ function effect(c,e,t) {
       poly(c,n%2?ice:'#fffef0',x-86,y,x+47,y-2,x+21,y+2)
     }
   }
-  if(e.type==='slash' || e.type==='skill') {
+  if(e.type==='skill'&&e.value===2){
+    c.translate(0,-88);c.scale(e.face||1,1)
+    c.globalAlpha*=1-k*.8
+    for(let j=0;j<3;j++){
+      c.beginPath()
+      c.ellipse(3,-7+j*13,117+j*17,24+j*4,-.19,3.45+2*k+j*.52,6.8+2*k+j*.52)
+      c.lineWidth=(6-j)*Math.max(.1,1-k);c.strokeStyle=j===1?ice:'#fffad3';c.stroke()
+    }
+  }else if(e.type==='slash' || e.type==='skill'&&e.value===0) {
     const heavy=e.value==='heavy',kick=e.value==='kick'
     const color=e.type==='skill'?ice:e.friendly?(heavy?'#ff953b':gold):'#ff315e'
     c.scale(e.face||1,1)
@@ -420,7 +519,7 @@ function effect(c,e,t) {
   if(e.type==='hit'||e.type==='guard'||e.type==='ko') {
     const hit=e.type==='hit', block=e.type==='guard'
     const color=block?ice:e.friendly?(e.crit?'#ff9948':gold):'#ff4558'
-    c.translate(block?e.face*51:0,-97)
+    c.translate(block&&e.face?e.face*51:0,-97)
     const v=hit?k*2.65:k
     if(v<1) {
       glow(c,0,0,91*(1-v),color+'d5')
@@ -431,20 +530,40 @@ function effect(c,e,t) {
       }
     }
     if(hit) {
-      c.translate(e.side+(e.friendly?32:-33)+14*k,-54-80*ease(k)+16*k*k)
+      const dx=e.side+(e.friendly?38:-42)+14*k
+      c.translate(Math.max(37-e.x,Math.min(1243-e.x,dx)),-56-78*ease(k)+16*k*k)
       c.transform(1,0,-.18,1,0,0)
       text(c,(e.crit?'! ':'')+Math.ceil(e.value),0,0,e.friendly?(e.crit?gold:'#fffbe4'):'#ff6966',
         Math.round((e.crit?39:28)*(1+.27*Math.exp(-k*12))),5)
     }
   }
+  if(e.type==='perfect'||e.type==='reply') {
+    const light=e.type==='perfect',color=light?ice:gold
+    const radius=38+ease(k)*(light?78:95)
+    c.globalAlpha*=1-k
+    ellipse(c,0,0,radius,null,color,3)
+    ellipse(c,0,0,radius*.91,null,'#fffdec',1)
+    c.translate((e.face||1)*(light?39:89),-96)
+    c.rotate(-k*.5)
+    for(let j=0;j<4;j++){
+      c.rotate(TAU/4)
+      poly(c,color,7,-1,39,-3,radius,0,44,3)
+    }
+    sparks(c,k,e.seed,11,color,112)
+  }
   if(e.type==='tag'||e.type==='coin') {
     const coin=e.type==='coin'
     const color=coin?gold:String(e.value).startsWith('+')?'#7cffbd':ice
-    text(c,coin?'$+'+e.value:e.value,e.side,(coin?-35:-217)-k*43,color,coin?19:22)
+    const dx=Math.max(60-e.x,Math.min(1220-e.x,e.side))
+    text(c,coin?'$+'+e.value:e.value,dx,(coin?-35:-231)-k*37,color,coin?19:22)
   }
   if(e.type==='burst') {
     const r=Math.max(5,e.value*(.18+ease(k)*.82))
-    const color=e.friendly?ice:red
+    const color=!e.friendly?red:e.value===655||e.value===232?gold:e.value===349?'#50ffe7':ice
+    if(e.friendly&&e.value===655){
+      sparks(c,k,e.seed,29,'#ffb937',278)
+      ellipse(c,0,0,r*.84,null,'#ff9c48',Math.max(1,8*(1-k)))
+    }
     c.globalAlpha*=1-k*.77
     ellipse(c,0,0,r,color+'18',color,4)
     ellipse(c,0,0,r*.95,null,'#fffce6',2)
@@ -461,9 +580,10 @@ function effect(c,e,t) {
   }
   if(e.type==='ult') {
     c.translate(0,-102)
-    c.globalCompositeOperation='lighter'
-    sparks(c,k,3,24,gold,296)
-    glow(c,0,0,147*(1-k),'#ffd663da')
+    c.globalAlpha*=.79
+    const tint=['#5bfaff','#be93ff','#ffcc50'][e.value]
+    sparks(c,k,3,19,tint,223)
+    glow(c,0,0,111*(1-k),tint+'a3')
   }
   c.restore()
 }

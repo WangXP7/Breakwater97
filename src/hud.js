@@ -1,16 +1,64 @@
 import {fighters,bosses,area,areas,pos,decks,roomNames} from './data.js'
-import {drawFighter} from './fighters.js'
+import {trials,doneTrial} from './duel.js'
+import {drawFighter,portraitArt,castReady} from './fighters.js'
 
 const navy='#0b1024', slate='#202942', paper='#fffaeb', gold='#ffdf54', orange='#ff7426', cyan='#68f5fd'
 const pad=n=>String(n).padStart(2,'0')
 const compact=globalThis.matchMedia?.('(pointer:coarse),(max-width:800px)')
 const portraits=new Map()
+const panels=new WeakMap()
+const cueDuration={perfect:.8,reply:.78,bounty:1.4,ult:.74}
+function updateCues(f,fx,dt) {
+  if(!panels.has(f))panels.set(f,{})
+  const state=panels.get(f)
+  for(const key of Object.keys(state)){
+    state[key].age+=dt
+    if(state[key].age>=state[key].life)delete state[key]
+  }
+  for(const e of fx)if(Object.hasOwn(cueDuration,e.type)){
+    const slot=e.type==='ult'?'special':'reward'
+    state[slot]={...e,age:0,life:cueDuration[e.type]}
+  }
+  return state
+}
+function showCue(c,f,r,info) {
+  if(!info)return
+  const {type,value,age,life}=info
+  const ult=type==='ult',bonus=type==='bounty',perfect=type==='perfect'
+  const color=ult||bonus?gold:cyan
+  const accent=ult||bonus?orange:'#1077ba'
+  const w=ult?356:280,h=ult?61:38
+  const amount=Math.min(1,(age+.02)/.104,(life-age)/.16)
+  c.save()
+  c.translate(31-(1-amount)**3*84,108)
+  c.globalAlpha=amount
+  cut(c,0,0,w,h,'#080e24f0',12)
+  cut(c,0,h-3,w,3,color,1)
+  cut(c,w-10,0,7,h,accent,12)
+  cut(c,w+3,0,4,h,color,12)
+  if(ult) {
+    c.save()
+    cut(c,0,0,126,h-3,accent,12)
+    c.clip()
+    if(!portraitArt(c,r.who,-13+age*16,-27,148))label(c,'MAX',61,27,29,paper,'center',true)
+    c.restore()
+    cut(c,126,0,4,h-3,gold,12)
+    label(c,'SUPER  MOVE',156,15,14,gold,'left',true)
+    label(c,decks[2][r.ult][0],153,39,25,paper,'left',true)
+    for(let j=0;j<4;j++)cut(c,277+j*12,17,6,24,j%2?accent:gold,11)
+  }else{
+    label(c,perfect?value==='格挡'?'精准格挡':'擦身闪避':'精准还击',24,18,20,color,'left',true)
+    label(c,bonus?'胜场 +'+value+' 港币':perfect?f.p.counter>0?(compact?.matches?'按连击还手':'按 J 还手'):'PERFECT':'命中！',252,18,17,paper,'right')
+    if(perfect)cut(c,0,h-3,w*Math.min(1,f.p.counter/(value==='格挡'?1.08:.68)),3,'#fdf2ac',1)
+  }
+  c.restore()
+}
 
 function commands(c,p,r) {
   const heavy=decks[0][r.heavy][0],skill=decks[1][r.skill][0],ult=decks[2][r.ult][0]
   const cells=[
     ['WASD','移动',131,56],
-    ['J / 左键',p.counter>0?'追击':'连击',144,68,0,0,p.counter>0],
+    ['J / 左键',p.counter>0?p.counterKind==='parry'?'反击':'追击':'连击',144,68,0,0,p.counter>0],
     ['F','防守',102,28,0,0,p.anim==='guard'],
     ['空格','闪避',129,48,p.dashCd,p.dashMax],
     ['C','疾跑',99,28],
@@ -25,11 +73,11 @@ function commands(c,p,r) {
   cut(c,16,662,5,47,orange,13)
   cut(c,1246,662,5,47,orange,13)
   for(const [key,name,w,keyW,cd,max,lit] of cells) {
-    const disabled=cd>0 || (key==='Q' && p.energy<100) || (key==='E' && !p.heals)
+    const disabled=cd>0 || (key==='Q' && p.energy<100) || (key==='E' && (!p.heals||p.hp>=p.maxHp)) || (key==='空格'&&p.stamina<24) || (key==='F'||key==='C')&&p.locked
     const trigger=lit?gold:disabled?'#7786a3':paper
     cut(c,x,672,keyW,26,trigger,5)
     label(c,key,x+keyW/2+2,686,key.length===1?21:16,navy,'center')
-    label(c,cd>0?cd.toFixed(1)+'s':name,x+keyW+14,686,cd>0?20:17,lit?gold:disabled?'#9baac7':paper)
+    label(c,cd>0?Math.max(.1,cd).toFixed(1)+'s':key==='空格'&&p.stamina<24?'力竭':name,x+keyW+14,686,cd>0?20:17,lit?gold:disabled?'#9baac7':paper)
     if(max) {
       const width=w-keyW-34
       cut(c,x+keyW+13,699,width,3,slate,1)
@@ -39,13 +87,15 @@ function commands(c,p,r) {
   }
 }
 
-export function drawHud(c,f,r,time) {
+export function drawHud(c,f,r,time,events=[],dt=0) {
+  const cues=updateCues(f,events,dt)
   c.save()
   c.fillStyle=fade(c,0,131,'#080b21ac','#080b2100')
   c.fillRect(0,0,1280,131)
   player(c,f.p,r,time)
-  stage(c,r)
+  stage(c,r,f)
   goal(c,f,r)
+  showCue(c,f,r,cues.special||cues.reward)
   if(!compact?.matches) commands(c,f.p,r)
   c.restore()
 }
@@ -80,7 +130,8 @@ function fade(c,y,h,top,bottom) {
 
 function portrait(c,kind,variant,x,y,opponent=false) {
   const key=kind+variant
-  if(!portraits.has(key)) {
+  const slot=opponent?3+variant:['hero','girl','tank'].indexOf(kind)
+  if(!castReady()&&!portraits.has(key)) {
     const tile=document.createElement('canvas')
     tile.width=104;tile.height=88
     const g=tile.getContext('2d')
@@ -100,7 +151,7 @@ function portrait(c,kind,variant,x,y,opponent=false) {
   cut(c,5,5,78,74,fade(c,5,74,opponent?'#e1415c':orange,opponent?'#5c1248':'#ac3125'),15)
   c.clip()
   for(let i=-20;i<144;i+=14) cut(c,i,0,4,84,'#48163755',-61)
-  c.drawImage(portraits.get(key),0,1)
+  if(!portraitArt(c,slot,1,-6,101))c.drawImage(portraits.get(key),0,1)
   c.restore()
 }
 
@@ -129,7 +180,7 @@ function player(c,p,r,time) {
   portrait(c,p.kind,0,19,16)
   label(c,'1P',129,35,24,gold,'left',true)
   label(c,fighters[r.who]?.[0]||fighters.find(v=>v[1]===p.kind)?.[0],164,34,20,paper)
-  label(c,'LV.'+(r.level||1),219,35,17,cyan,'left',true)
+  label(c,r.practice?'DUEL':'LV.'+(r.level||1),219,35,17,cyan,'left',true)
   label(c,Math.ceil(p.hp)+' / '+Math.ceil(p.maxHp),457,35,19,paper,'right',true)
   const low=p.hp<p.maxHp*.25
   gauge(c,126,50,376,17,p.hp/p.maxHp,low?'#ffa069':'#fff37a',low?'#eb1832':'#ff841f',12)
@@ -141,12 +192,18 @@ function player(c,p,r,time) {
   label(c,ready?'MAX':Math.floor(p.energy)+'%',483,83,16,ready && Math.sin(time*8)>0?gold:paper,'right',true)
 }
 
-function stage(c,r) {
+function stage(c,r,f) {
   cut(c,535,19,191,78,navy,17)
   cut(c,542,23,184,42,fade(c,23,42,gold,orange),10)
   for(let j=0;j<3;j++) {
     cut(c,516+j*8,23,5,42,j===2?gold:orange,10)
     cut(c,730+j*8,23,5,42,j===0?gold:orange,10)
+  }
+  if(r.practice){
+    label(c,'DUEL',598,45,24,navy,'right',true)
+    label(c,(f.time).toFixed(2),610,46,f.time>=100?28:33,navy,'left',true)
+    label(c,areas[area(r.stage)]+'　对练',634,82,17,paper,'center')
+    return
   }
   label(c,'STAGE',624,45,28,navy,'right',true)
   label(c,pad(r.stage),643,47,43,navy,'left',true)
@@ -179,12 +236,20 @@ function goal(c,f,r) {
     label(c,bosses[variant],1062,35,19,paper,'right')
     label(c,'BOSS',810,36,22,'#ff6358','left',true)
     gauge(c,800,51,256,15,(b?.hp||0)/(b?.maxHp||1),'#ff946b','#e61c51',10)
-    label(c,b?.rage?'狂热爆发':'擂主决战',794,83,15,b?.rage?'#ff6d60':paper)
-    label(c,money,1044,84,18,gold,'right',true)
-    combo(c,f,1120,114)
+    if(b?.armor)for(let j=0;j<b.armor;j++)cut(c,864+j*14,31,10,9,cyan,3)
+    if(b?.rage)label(c,'怒',920,35,16,'#ff8d63','center')
+    if(r.practice){
+      const met=doneTrial(f,variant)
+      const failed=variant===2&&!met
+      const mark=failed?'×':met&&(variant!==2||f.won)?'★':'☆'
+      label(c,mark+' '+trials[variant][2],795,82,15,failed?'#ff876b':met?gold:paper)
+    }else label(c,b?.rage?'狂热爆发':b?.armor?'护甲 × '+b.armor:'擂主决战',794,83,15,b?.rage?'#ff7960':paper)
+    label(c,Math.ceil(b?.hp||0)+' HP',1048,83,16,cyan,'right',true)
+    combo(c,f,1106,126)
   } else {
     cut(c,796,22,10,26,orange)
     label(c,roomNames[r.mode]||'街头混战',819,35,18,paper)
+    if(f.waveCount>1)label(c,'第 '+f.wave+' / '+f.waveCount+' 波',923,35,15,cyan)
     label(c,money,1145,36,20,gold,'right',true)
     cut(c,799,63,13,13,cyan,4)
     cut(c,802,66,7,7,navy,2)

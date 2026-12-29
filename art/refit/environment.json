@@ -1,0 +1,22 @@
+[
+  {
+    "file": ".forge/refine97/doctor.json",
+    "id": "python.path",
+    "status": "WARN",
+    "detail": "other python.exe on PATH: ~/AppData/Local/Programs/Python/Python312/python.exe; ~/AppData/Local/Microsoft/WindowsApps/python.exe",
+    "threshold": null,
+    "remedy": "PowerShell, cmd and Git Bash may resolve different interpreters; run Forge with the one shown in python.version",
+    "review": "pending review",
+    "scope": "Optional Python tooling only. The game and its image packer use Node.js and FFmpeg."
+  },
+  {
+    "file": ".forge/refine97/doctor.json",
+    "id": "deps.scipy",
+    "status": "WARN",
+    "detail": "not installed; needed for faster labelling and keying (forge_core falls back to numpy)",
+    "threshold": null,
+    "remedy": "\"C:\\Users\\KING\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\python\\python.exe\" -m pip install \"scipy>=1.11\"",
+    "review": "pending review",
+    "scope": "Optional Python tooling only. The game and its image packer use Node.js and FFmpeg."
+  }
+]

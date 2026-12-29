@@ -12,10 +12,11 @@ const errors = []
 mkdirSync(out,{recursive:true})
 
 async function session(browser, mobile=false) {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport:mobile ? {width:844,height:390} : {width:1280,height:720},
     hasTouch:mobile, isMobile:mobile, deviceScaleFactor:1
   })
+  const page = await context.newPage()
   page.setDefaultTimeout(12000)
   page.on('pageerror',e=>errors.push(String(e.stack || e)))
   page.on('console',m=>{ if(m.type()==='error') errors.push(m.text()) })
@@ -321,6 +322,7 @@ async function main() {
   const browser=await chromium.launch({headless:true,channel:'msedge'})
   try {
     if(process.argv.includes('--full')) await full(browser)
+    else if(process.argv.includes('--duels')) await require('./duels.cjs')(browser,session,win)
     else {await desktop(browser);await mobile(browser)}
     assert.deepEqual(errors,[])
     console.log('PASS no page errors. Screenshots:',out)

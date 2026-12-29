@@ -1,6 +1,9 @@
-import {fresh,area,pos,paths,areas,bosses,roomNames,fighters,newRun,chooseRoute,gain,learn,complete,purchase,next,settle} from './data.js'
+import {fresh,area,pos,paths,areas,bosses,roomNames,loot,fighters,newRun,chooseRoute,gain,learn,complete,purchase,next,settle} from './data.js'
 import {view} from './ui.js'
-import {drawFighter} from './fighters.js'
+import {profileStore} from './profile.js'
+import {startDuel,duelResult} from './duel.js'
+import {refreshTouch} from './touch.js'
+import {drawFighter,setCast,castReady,portraitArt} from './fighters.js'
 import {createFight,step} from './combat.js'
 import {drawArena} from './arena.js'
 import {drawHud} from './hud.js'
@@ -10,25 +13,66 @@ import {setupSound,sound} from './sound.js'
 const canvas=document.querySelector('#game'), c=canvas.getContext('2d',{alpha:false})
 const screen=document.querySelector('#screen'),layer=document.querySelector('#layer'),pop=document.querySelector('#pop')
 const art={}
-for(const [k,v] of Object.entries(window.art)){art[k]=new Image();art[k].src=v}
+for(const [k,v] of Object.entries(window.art)){
+ const img=art[k]=new Image()
+ img.fetchPriority=k==='cover'||k==='logo'?'high':k==='cast'||k==='dock'?'auto':'low'
+ img.src=v
+}
+setCast(art.cast)
 delete window.art
 const db=__WEB__?'liegang:97:1':'breakwater97:1'
-let m=fresh(),disk=true
-try{Object.assign(m,JSON.parse(localStorage.getItem(db)||'{}'))}catch{disk=false}
-const s={page:'home',tab:0,fight:null,result:null},trail=[]
+let store,m=fresh(),notice='',locked=false
+try{
+ store=profileStore(localStorage,db)
+ m=store.profile
+ notice=store.notice
+}catch{notice='存档无法读取，本次只临时保存，不覆盖原进度'}
+const s={page:'home',tab:0,fight:null,result:null,spar:null,report:null,records:[],preview:null},trail=[]
+const activeRun=()=>s.spar||m.run
+function records(){
+ try{
+  const raw=JSON.parse(localStorage.getItem(db+':duels')||'[]')
+  if(Array.isArray(raw))return raw.slice(0,3).map(item=>item&&Number.isFinite(item.time)&&item.time>0?{time:item.time,medal:!!item.medal}:null)
+ }catch{}
+ return []
+}
+s.records=records()
 let hot,buttons=[],timer,walker,walking=null,round=0,finish=0,debug=false,last=0
 const test=!__WEB__&&location.hash==='#test'
-if(!__WEB__&&test)window.matchState=()=>({page:s.page,run:m.run,fight:s.fight})
+if(!__WEB__&&test)window.matchState=()=>({page:s.page,run:activeRun(),fight:s.fight})
 function toast(msg){
  clearTimeout(timer);pop.innerText=msg;pop.style.opacity=1
  timer=setTimeout(()=>pop.style.opacity=0,1900)
 }
+function blockSave(message){
+ locked=true
+ const status=document.getElementById('save-warning')
+ status.textContent=message
+ status.hidden=false
+}
+const newer='其他标签页已更新存档，本页停止写入。刷新后可读取新进度。'
+window.addEventListener('storage',event=>{
+ if(!store||locked||event.key!==db&&event.key!==null)return
+ try{if(!store.current())blockSave(newer)}
+ catch{blockSave('无法确认存档状态，本次进度仅在当前页面保留')}
+})
 function save(){
- try{localStorage.setItem(db,JSON.stringify(m))}
- catch{if(disk)toast('浏览器存储不可用，本次进度只能临时保留');disk=false}
+ if(!store||locked)return
+ try{
+  if(!store.write()){
+   blockSave(newer)
+  }
+ }catch{
+  blockSave('浏览器无法写入，本次进度仅在当前页面保留')
+ }
 }
 function resize(){
  const scale=Math.min(innerWidth/1280,innerHeight/720)
+ const density=Math.max(1,Math.min(2,Math.ceil(scale*(window.devicePixelRatio||1)*4)/4))
+ if(canvas.width!==1280*density){
+  canvas.width=1280*density;canvas.height=720*density
+  c.setTransform(density,0,0,density,0,0)
+ }
  screen.style.transform=`translate(-50%, -50%) scale(${scale})`
 }
 resize();window.addEventListener('resize',resize)
@@ -36,6 +80,14 @@ function focus(el,beep=false){
  if(!el||el.disabled||hot===el)return
  hot?.classList.remove('hot')
  hot=el;el.classList.add('hot')
+ if(s.page==='map'){
+  const box=layer.querySelector('.route-detail')
+  const r=m.run,j=Number(el.dataset.a.split(':')[1])||r.stage
+  const label=(mode,prize)=>roomNames[mode]+' · '+loot[prize]
+  const done=j<=r.cleared,chosen=done?r.history[j-1]:j===r.stage?r.mode:null
+  const targets=paths(r,j)
+  box.innerHTML=`<strong>第 ${j} 站</strong>`+targets.map(([mode,prize],k)=>`<span class="${chosen?chosen===mode?'planned':'':r.plan[j]===k?'planned':''}">${chosen===mode?'✓ ':!chosen&&r.plan[j]===k?'★ ':''}${label(mode,prize)}</span>`).join('')+`<small>${chosen?done?'已完成':'本站已确定':targets.length===1?'擂主战':'点击轮换预选路线'}</small>`
+ }
  if(beep)sound('select')
 }
 function render(prefer=''){
@@ -46,12 +98,32 @@ function render(prefer=''){
  if(s.page==='home')layer.querySelector('#logo').src=art.logo.src
  document.querySelector('#lines').hidden=!m.lines
  buttons=[...layer.querySelectorAll('button[data-a]:enabled')]
+ if(s.page==='duels')paintPosters()
+ if(s.page==='combat')refreshTouch(layer,s.fight.p)
  let first=buttons.find(b=>!b.classList.contains('back')&&!b.classList.contains('tool'))
  const main=layer.querySelector('button.main')
  if(s.page==='route')prefer='gate:'+(m.run.plan[m.run.stage]||0)
+ if(s.page==='map'&&!prefer)prefer='plan:'+m.run.stage
+ if(s.page==='duels'&&!prefer)prefer='duel:0'
  focus(buttons.find(b=>b.dataset.a===prefer)||main||first||buttons[0])
 }
+function paintPosters(){
+ const posters=layer.querySelectorAll('[data-poster]')
+ posters.forEach(node=>{
+  const index=Number(node.dataset.poster)
+  const ctx=node.getContext('2d')
+  ctx.clearRect(0,0,node.width,node.height)
+  if(!portraitArt(ctx,index,0,0,node.width)){
+   ctx.save();ctx.translate(node.width*.48,node.height*1.8);ctx.scale(2.7,2.7)
+   drawFighter(ctx,{kind:'boss',variant:index-3,anim:'idle',face:1},0);ctx.restore()
+  }
+ })
+}
+art.cast.addEventListener('load',()=>{if(s.page==='duels')paintPosters()})
 function open(page,prefer){
+ // Pause preserves the committed move. Drop queued taps from the previous input context.
+ if(s.page==='combat'&&s.fight)s.fight.queue={}
+ if(s.page==='route')walking=null
  trail.push({page:s.page,selected:hot?.dataset.a})
  s.page=page;render(prefer)
 }
@@ -59,12 +131,35 @@ function go(page,prefer){
  trail.length=0;s.page=page;render(prefer)
 }
 function back(){
+ if(s.page==='duelResult')return showDuels(s.report.index)
  const item=trail.pop()
  if(item){s.page=item.page;render(item.selected)}
  else home()
 }
 function home(){
- s.fight=null;walking=null;save();go('home')
+ s.fight=null;s.spar=null;walking=null;walker=null;save();go('home')
+}
+function showDuels(index=0){
+ s.fight=null;s.spar=null
+ go('duels','duel:'+index)
+}
+function startSpar(index){
+ s.spar=startDuel(m.picks,index)
+ s.fight=createFight(s.spar)
+ round=0;finish=0
+ go('combat')
+}
+function endSpar(){
+ const index=area(s.spar.stage)
+ const disk=records()
+ for(let i=0;i<3;i++)if(disk[i])s.records[i]={
+  time:Math.min(s.records[i]?.time||Infinity,disk[i].time),medal:disk[i].medal||!!s.records[i]?.medal
+ }
+ s.report=duelResult(s.fight,index,s.records)
+ if(s.report.won)try{localStorage.setItem(db+':duels',JSON.stringify(s.records))}
+ catch{toast('本次成绩仅在当前页面保留')}
+ s.fight=null;s.spar=null
+ go('duelResult')
 }
 function ready(){
  const r=m.run
@@ -93,13 +188,15 @@ function startPath(j){
  walking=null;chooseRoute(m.run,j);ready()
 }
 function trigger(command){
- const [a,b,d]=command.split(':'),j=Number(b),r=m.run
+ const [a,b,d]=command.split(':'),j=Number(b),r=activeRun()
  if(!command||s.page==='combat'&&finish)return
  if(a==='back'||a==='home')sound('back')
  else if(!['mute','toggle','full'].includes(a))sound('confirm')
  switch(a){
  case 'home':home();break
  case 'back':back();break
+ case 'duels':showDuels(s.spar?area(s.spar.stage):s.report?.index||0);break
+ case 'duel':startSpar(j);break
  case 'resume':ready();break
  case 'begin':
   if(!r){m.run=newRun(m,Math.floor(Math.random()*1000000));ready()}
@@ -108,7 +205,10 @@ function trigger(command){
   if(b===undefined)open('rank')
   else{m.rank=j;save();render(command)}
   break
- case 'pick':m.picks[j]=Number(d);save();render(command);break
+ case 'pick':
+  m.picks[j]=Number(d)
+  s.preview=j<4?{anim:[['punch','kick','heavy'][Number(d)],'heavy','cast','ult'][j],tech:j?Number(d):-1,at:performance.now()}:null
+  save();render(command);break
  case 'tab':s.tab=j;render(command);break
  case 'log':s.result=m.logs[j];open('detail');break
  case 'buy':{
@@ -161,6 +261,7 @@ function trigger(command){
  default:open(a)
  }
 }
+layer.addEventListener('focusin',e=>{const el=e.target.closest('button[data-a]:enabled');if(el)focus(el)})
 layer.addEventListener('click',e=>{
  const target=e.target.closest('button[data-a]:enabled')
  if(target)trigger(target.dataset.a)
@@ -200,6 +301,7 @@ function key(code){
  }
  if(code==='KeyB'||code==='KeyM'){
   const p=code==='KeyB'?'bag':'map'
+  if(s.spar&&p==='map')return
   if(['combat','route','pause'].includes(page))trigger(p)
   else if(page===p)trigger('back')
   return
@@ -215,7 +317,7 @@ window.addEventListener('blur',()=>{if(s.page==='combat'&&!finish)trigger('pause
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&s.page==='combat'&&!finish)trigger('pause')})
 setupSound(m.music,m.sfx)
 go('home')
-if(!disk)toast('暂时无法保存到本地')
+if(notice){if(store)toast(notice);else blockSave(notice)}
 const shades=(height,strength)=>{
  const g=c.createLinearGradient(0,0,0,height)
  g.addColorStop(0,'rgba(4,9,22,'+strength+')');g.addColorStop(1,'rgba(4,9,22,0)')
@@ -234,7 +336,7 @@ function backdrop(k,t){
   g.addColorStop(0,'rgba(4,11,25,.44)');g.addColorStop(1,'rgba(2,8,23,0)')
   c.fillStyle=g;c.fillRect(0,0,620,720)
  }else shades(145,.78)
- for(let j=0;j<45;j++){
+ for(let j=0;j<(k==='roof'?16:45);j++){
   const x=(j*367+t*(22+j%8))%1300,y=740-((t*(40+j%11)+j*129)%790)
   c.fillStyle=k==='roof'?'#e46cff':k==='market'?'#6af2ff':'#ffb53a'
   c.globalAlpha=.38+.32*Math.sin(t*2+j)
@@ -261,6 +363,7 @@ function route(input,dt,t){
  p.x=Math.max(72,Math.min(1208,p.x+dx*dt*speed))
  p.y=Math.max(410,Math.min(640,p.y+dy*dt*speed/1.8))
  p.anim=manual||walking!==null?'run':'idle';if(dx)p.face=Math.sign(dx)
+ if(p.anim==='run')p.stride=(p.stride||0)+dt*16
  c.fillStyle='rgba(5,11,27,.2)';c.fillRect(0,0,1280,720)
  shades(184,.65)
  words('STAGE  '+String(r.stage).padStart(2,'0')+'  /  27',43,60,30,'#ffd742','left')
@@ -282,24 +385,25 @@ function route(input,dt,t){
  if(debug){c.strokeStyle='#0f8';c.strokeRect(72,395,1136,245)}
 }
 function battle(inp,dt,t){
- const f=s.fight,r=m.run
+ const f=s.fight,r=activeRun()
  round+=dt
  const showdown=r.mode==='boss'
- const banner=showdown?1.95:.78
+ const banner=s.spar?.76:showdown?1.95:.78
  if(round>banner&&!finish)step(f,inp,dt)
  const fx=f.events.splice(0)
- for(const e of fx)if(['hit','guard','coin','dash','skill','ult','ko'].includes(e.type))sound(e.type==='hit'&&!e.friendly?'hurt':e.type)
+ for(const e of fx)if(['hit','guard','coin','dash','skill','ult','ko','perfect','reply','bounty'].includes(e.type))sound(e.type==='hit'&&!e.friendly?'hurt':e.type)
  drawArena(c,f,t,dt,fx,m.shake,debug)
- drawHud(c,f,r,t)
+ drawHud(c,f,r,t,fx,dt)
+ refreshTouch(layer,f.p)
  if(round<banner+.36){
   c.globalAlpha=Math.min(1,(banner+.36-round)*4)
-  if(showdown&&round<banner-.24){
+  if(showdown&&!s.spar&&round<banner-.24){
    c.fillStyle='#050722bb';c.fillRect(0,172,1280,143)
    words(bosses[area(r.stage)],640,239,51,'#ffce36')
    words(['「想上岸？先打穿我这双铁臂。」','「电台归我管。你听得见，躲得开吗？」','「全城的欢呼声，正好唤醒海底的它。」'][area(r.stage)],640,287,24)
   }else{
-   words(round<.62?'ROUND  '+String(r.stage).padStart(2,'0'):'FIGHT !',640,325,82,'#ffcf28')
-   words(roomNames[r.mode],640,371,29)
+   words(round<.62?(s.spar?'DUEL':'ROUND  '+String(r.stage).padStart(2,'0')):'FIGHT !',640,325,82,'#ffcf28')
+   words(s.spar?bosses[area(r.stage)]:roomNames[r.mode],640,371,29)
   }
   c.globalAlpha=1
  }
@@ -308,8 +412,11 @@ function battle(inp,dt,t){
   finish+=dt
   words(f.won?'K.O.':'DOWN',640,328,110,f.won?'#ffdd43':'#ff5944')
   const earnings=f.coins+(r.prize==='cash'?45:0)
-  words(f.won?('击倒 '+f.kills+' 人　·　获得 '+earnings+' 港币'+(r.prize==='heal'?'　·　汽水 +1':'')):'本场落败',640,388,26)
+  if(f.won&&f.bounty)words('含精准还击奖励 +'+f.bounty+' 港币',640,429,21,'#82fff1')
+  if(s.spar)words('最高连击 '+f.best+'　·　精准格挡 '+f.tally.parries+'　·　擦身 '+f.tally.slips,640,388,26)
+  else words(f.won?('击倒 '+f.kills+' 人　·　获得 '+earnings+' 港币'+(r.prize==='heal'?'　·　汽水 +1':'')):'本场落败',640,388,26)
   if(finish>1.32){
+   if(s.spar)return endSpar()
    if(f.lost)return result(false,'止步擂台')
    complete(r,f);ready()
   }
@@ -318,8 +425,9 @@ function battle(inp,dt,t){
 function frame(ms){
  const dt=Math.min(.05,(ms-last)/1000),t=ms/1000;last=ms
  const inp=controls.read(s.fight?.p||walker||null)
- const scene=m.run&&s.page!=='home'?['dock','market','roof'][area(m.run.stage)]:'cover'
- if(__WEB__&&!art[scene].naturalWidth&&!art[scene].complete){
+ const r=activeRun()
+ const scene=s.page==='duelResult'?['dock','market','roof'][s.report.index]:r&&s.page!=='home'?['dock','market','roof'][area(r.stage)]:'cover'
+ if(__WEB__&&(!art[scene].naturalWidth&&!art[scene].complete || !castReady()&&!art.cast.complete&&['combat','route'].includes(s.page))){
   backdrop('cover',t)
   if(s.page==='combat'||s.page==='route'){
    words('正在进入赛场…',640,505,29)
@@ -331,8 +439,17 @@ function frame(ms){
  else if(s.page==='combat')battle(inp,dt,t)
  else if(s.page==='setup'){
   const g=document.querySelector('#portrait').getContext('2d')
-  g.clearRect(0,0,300,345);g.save();g.translate(143,324);g.scale(1.86,1.86)
-  drawFighter(g,{kind:fighters[m.picks[0]][1],anim:'idle',variant:0,phase:0,face:1},t);g.restore()
+  g.setTransform(2,0,0,2,0,0)
+  g.clearRect(0,0,356,345);g.save()
+  const phase=s.preview?(ms-s.preview.at)/880:1
+  const anim=phase>=0&&phase<1?s.preview.anim:'idle'
+  const motion=anim==='idle'?null:{tech:s.preview.tech,slam:s.preview.tech===2}
+  const weight=motion?Math.sin(Math.PI*phase):0
+  const x=168-46*weight
+  g.fillStyle='#040923bd'
+  g.beginPath();g.ellipse(x,330,111,12,0,0,Math.PI*2);g.fill()
+  g.translate(x,328);g.scale(1.55,1.55)
+  drawFighter(g,{kind:fighters[m.picks[0]][1],anim,variant:0,phase:motion?phase:0,face:1,motion},t);g.restore()
  }
  requestAnimationFrame(frame)
 }

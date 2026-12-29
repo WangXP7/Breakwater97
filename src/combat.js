@@ -4,9 +4,9 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 const dist = (a, b) => Math.hypot(b.x - a.x, (b.y - a.y) * DEPTH)
 const aim = (a, b) => Math.atan2((b.y - a.y) * DEPTH, b.x - a.x)
 const live = a => a.hp > 0
-const event = (f, type, a, value, extra) => f.events.push({type, x:a.x, y:a.y, value, face:a.face, ...extra})
+const event = (f, type, a, value, extra) => f.events.push({type, x:a.x, y:a.y, value, face:a.face, variant:a.variant, kind:a.kind, ...extra})
 const tag = (f, a, text) => event(f, 'tag', a, text)
-const restore = (p, amount) => { p.hp = Math.min(p.maxHp, p.hp + amount) }
+const restore = (p, amount) => { if(!live(p))return; p.hp = Math.min(p.maxHp, p.hp + amount) }
 const charge = (p, amount) => { p.energy = Math.min(100, p.energy + amount) }
 
 function translate(a, angle, distance) {
@@ -16,8 +16,11 @@ function translate(a, angle, distance) {
 
 function fighter(kind,x,y,maxHp) {
   return {kind,x,y,maxHp,hp:maxHp,armor:0,variant:0,anim:'idle',phase:0,face:1,
-    flash:0, windup:0, warn:null, motion:null, inv:0, stagger:0}
+    stride:0, flash:0, windup:0, warn:null, motion:null, inv:0, stagger:0}
 }
+
+export const volleySpread=a=>a.kind==='boss'?(a.variant===1?2:1):0
+export const shotAngle=(center,index)=>center+index*.28
 
 function motion(a,anim,duration,extra) {
   a.anim = anim
@@ -90,6 +93,7 @@ export function createFight(opts={}) {
     counter:0,counterKind:'', guardTime:0, chain:0,chainTime:0,regenDelay:0,locked:false})
   const f = {opts:opt,p,enemies:[],shots:[],objects:roomObjects(opt.mode,opt.stage),events:[],
     combo:0,comboTime:0,best:0,kills:0,time:0,won:false,lost:false,bonus:false,coins:0,
+    tally:{parries:0,slips:0,replies:0,sips:0,hurt:0,ultimates:0},bounty:0,
     objective:'',stop:0,queue:{},waves:[],nextId:1,wave:0,seed:39817+opt.stage*179,
     waveCount:opt.stage>=5 && opt.stage%3===2 && opt.mode==='fight' ? 2 : 1}
   spawnWave(f)
@@ -116,7 +120,8 @@ function nearest(f,i,reach) {
   return target
 }
 
-function counter(p,kind,duration) {
+function counter(p,kind,duration,perfect=false) {
+  p.precise=perfect
   p.counter = duration
   p.counterKind = kind
 }
@@ -183,7 +188,9 @@ function hurt(f,source,damage,from,projectile) {
       p.stamina=Math.min(100,p.stamina+24)
       charge(p,19)
       tag(f,p,'擦身')
-      counter(p,'dodge',.68)
+      counter(p,'dodge',.68,true)
+      f.tally.slips++
+      event(f,'perfect',p,'闪身')
     }
     return
   }
@@ -191,7 +198,9 @@ function hurt(f,source,damage,from,projectile) {
   if(p.anim==='guard' && (from.x-p.x)*p.face>=-22) {
     event(f,'guard',p)
     if(p.guardTime < .205) {
-      counter(p,'parry',1.08)
+      counter(p,'parry',1.08,true)
+      f.tally.parries++
+      event(f,'perfect',p,'格挡')
       tag(f,p,'精准防守')
       p.inv=.28
       charge(p,22)
@@ -217,6 +226,7 @@ function hurt(f,source,damage,from,projectile) {
   }
   const d = Math.max(1,Math.round(damage*(1-clamp(f.opts.def,0,.83))*[.55,1,1.28,1.4,1.4][f.opts.rank]))
   p.hp=Math.max(0,p.hp-d)
+  f.tally.hurt++
   p.inv=.52
   p.flash=.18
   charge(p,8)
@@ -279,12 +289,22 @@ function strike(f,m) {
   event(f,'slash',p,p.anim,{friendly:true})
   if(m.slam) event(f,'burst',p,m.r,{friendly:true})
   deflectShots(f,m.r)
+  let hitRival=false
   for(const a of targets(f)) {
     if(dist(p,a)>m.r) continue
     const angle=Math.cos(aim(p,a)-m.angle)
     if(angle<-.12 && dist(p,a)>58 && !m.round) continue
+    if(a.kind!=='tower')hitRival=true
     if(m.slam && a.armor) a.armor=1
     hitEnemy(f,a,m.power,m.heavy ? 'heavy' : 'light')
+  }
+  if(m.precise && hitRival) {
+    f.tally.replies++
+    event(f,'reply',p,f.tally.replies)
+    if(!f.opts.practice && !f.bounty){
+      f.bounty=12
+      event(f,'bounty',p,f.bounty)
+    }
   }
   if(m.finisher) {
     counter(p,'follow',.91)
@@ -304,6 +324,7 @@ function impactPlayer(f,m) {
     p.skillCd=p.skillMax
   } else if(p.anim==='ult') {
     event(f,'ult',p,f.opts.ult)
+    f.tally.ultimates++
     if(f.opts.ult===1) {
       for(let k=0;k<5;k++) f.waves.push({wait:k*.27,r:159,power:45,lock:true})
     } else if(f.opts.ult===2) {
@@ -323,7 +344,7 @@ function advancePlayer(f,dt) {
   if(p.anim==='dash') translate(p,m.angle,dt*884)
   else if(p.anim==='heal') {
     if(m.sips<3 && m.elapsed>=[.235,.545,.875][m.sips]) {
-      if(!m.sips) p.heals--
+      if(!m.sips) { p.heals--; f.tally.sips++ }
       m.sips++
       const before=p.hp
       restore(p,Math.ceil(p.maxHp*.145))
@@ -360,8 +381,9 @@ function trigger(f,i,dt) {
     event(f,'dash',p)
     return
   }
-  const followNow=p.anim==='dash' && i.attack && p.phase>.42
-  if(i.guard && !p.locked && cancelable && !(i.attack && p.counter>0)) {
+  const followNow=p.anim==='dash' && (i.attack || q.attack) && p.phase>.42
+  if((i.guard || q.guard) && !p.locked && cancelable && !((i.attack || q.attack) && p.counter>0)) {
+    q.guard=0
     if(p.anim!=='guard') p.guardTime=0
     p.motion=null
     p.anim='guard'
@@ -377,13 +399,13 @@ function trigger(f,i,dt) {
   if(q.ult && p.energy>=100) {
     q.ult=0
     p.energy=0
-    motion(p,'ult',[.53,.46,.79][f.opts.ult],{strike:true,angle})
+    motion(p,'ult',[.53,.46,.79][f.opts.ult],{strike:true,angle,tech:f.opts.ult})
     p.inv=.56
     return
   }
   if(q.skill && !p.skillCd) {
     q.skill=0
-    motion(p,'cast',.52,{strike:true,angle,travel:f.opts.skill===2?99:0})
+    motion(p,'cast',.52,{strike:true,angle,tech:f.opts.skill,travel:f.opts.skill===2?99:0})
     return
   }
   if(q.heal && p.heals>0 && p.hp<p.maxHp) {
@@ -411,7 +433,7 @@ function trigger(f,i,dt) {
     const anim=chain[n]
     motion(p,anim,dur,{strike:true,angle,r:reach,power:power*({girl:.94,tank:1.14}[p.kind] || 1),
       travel:foe?clamp(d-96,0,travel):special===1?travel:17, heavy:n===3, round:n>=2 && special!==1,
-      slam:special===2,finisher:!!heavy})
+      tech:special,slam:special===2,finisher:!!heavy,precise:!!bonus && p.precise})
     if(special===1) p.inv=.2
     p.chain=(n+1)%4
     p.chainTime=dur+.58
@@ -437,7 +459,12 @@ function cpu(f,a,dt) {
   a.cooldown=Math.max(0,a.cooldown-dt)
   if(m) {
     m.elapsed+=dt
-    a.phase=Math.min(1,m.elapsed/m.duration)
+    // Hold the anticipation until the warning fills. The painted strike peaks
+    // at the same instant as the simulation's impact, at every difficulty.
+    a.phase=m.delay
+      ? m.elapsed<m.delay ? .17*Math.min(1,m.elapsed/.19)+.225*clamp((m.elapsed-m.delay+.12)/.12,0,1)
+        : Math.min(1,.395+.605*(m.elapsed-m.delay)/(m.duration-m.delay))
+      : Math.min(1,m.elapsed/m.duration)
     if(a.warn) {
       a.windup=Math.max(.01,m.elapsed/m.delay)
       if(a.windup>=1) {
@@ -446,9 +473,9 @@ function cpu(f,a,dt) {
         a.windup=0
         const damage=(boss?18:11)+Math.floor(f.opts.stage*.26)
         if(m.ranged) {
-          const spread=boss?(a.variant===1?2:1):0
+          const spread=volleySpread(a)
           for(let j=-spread;j<=spread;j++)
-            shoot(f,a,m.angle+j*.28,false,damage,385+(boss?40*a.variant:0),17)
+            shoot(f,a,shotAngle(m.angle,j),false,damage,385+(boss?40*a.variant:0),17)
         } else {
           event(f,m.ring?'burst':'slash',m.ring?center:a,m.ring?center.r:a.anim,{friendly:false})
           if(dist(center,p)<=center.r) hurt(f,a,damage,a)
@@ -522,9 +549,13 @@ function objective(f,dt) {
     }
   }
   f.objects=f.objects.filter(o=>o.kind==='tower'?live(o):o.kind==='bonus'?o.left>0&&!f.bonus:o.kind!=='coin'||!o.progress)
-  if(!alive.length && !clear) spawnWave(f)
+  if(!alive.length && !clear){
+    spawnWave(f)
+    tag(f,p,'增援到场')
+  }
   if(complete && clear && live(p)) {
     f.won=true
+    f.coins+=f.bounty
     f.shots=[]
     f.objective='全场制胜'
   } else f.objective=mission || (f.opts.mode==='boss'?'击败擂主':'击倒对手')+' · '+f.enemies.filter(live).length
@@ -544,8 +575,10 @@ function tick(f,i,dt) {
   if(p.stamina>19) p.locked=false
   f.comboTime-=dt
   if(f.comboTime<=0) f.combo=0
+  const oldX=p.x,oldY=p.y
   advancePlayer(f,dt)
   trigger(f,i,dt)
+  if(p.anim==='run')p.stride+=Math.hypot(p.x-oldX,(p.y-oldY)*DEPTH)*.047
   for(const k in f.queue) f.queue[k]=Math.max(0,f.queue[k]-dt)
   for(const w of f.waves) {
     w.wait-=dt
@@ -561,7 +594,9 @@ function tick(f,i,dt) {
       a.phase=clamp(1-a.deadTime/.59,0,1)
       continue
     }
+    const beforeX=a.x,beforeY=a.y
     cpu(f,a,dt)
+    if(a.anim==='run')a.stride+=Math.hypot(a.x-beforeX,(a.y-beforeY)*DEPTH)*.058
     for(const b of f.enemies) {
       if(b.id>=a.id || !live(b)) continue
       const d=dist(a,b)
@@ -588,8 +623,19 @@ function tick(f,i,dt) {
 export function step(f,input={},dt=0) {
   if(f.won || f.lost) return f
   const i={x:0,y:0,...input}
-  for(const key of ['attack','heavy','skill','ult','dash','heal'])
-    if(i[key]) f.queue[key]=key==='attack'?.064:.16
+  const p=f.p
+  for(const key of ['attack','heavy','skill','ult','dash','heal','guard']){
+    if(!i[key])continue
+    let keep=key==='attack'||key==='guard'?.064:.16
+    // A ready technique tapped during impact can execute on the first free tick.
+    // Do not cancel hit-stun or queue an unavailable ability until it recharges.
+    if(p.anim==='hurt'&&p.motion&&(
+       key==='ult'&&p.energy>=100 || key==='skill'&&!p.skillCd ||
+       key==='heavy'&&!p.heavyCd || key==='dash'&&!p.dashCd&&p.stamina>=24)){
+      keep=Math.max(keep,p.motion.duration-p.motion.elapsed+1/90)
+    }
+    f.queue[key]=keep
+  }
   const elapsed=clamp(dt,0,.12)
   const n=Math.ceil(elapsed*90)
   for(let k=0;k<n && !f.won && !f.lost;k++) tick(f,i,elapsed/n)

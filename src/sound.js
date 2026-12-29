@@ -125,6 +125,19 @@ export function sound(name) {
       sweep(1290, 1160, .27, .31, 'triangle');
       sweep(2900, 2620, .19, .17, 'sine', .002);
       break;
+    case 'perfect':
+      sweep(4300, 6800, .12, .43, 'noise');
+      sweep(1760, 2400, .26, .22, 'sine', .018);
+      sweep(3670, 3440, .39, .16, 'triangle', .032);
+      break;
+    case 'reply':
+      sweep(340, 49, .31, .38, 'triangle');
+      sweep(1250, 4500, .14, .32, 'noise', .035);
+      break;
+    case 'bounty':
+      sweep(2580, 2860, .37, .16, 'sine', .13);
+      sweep(3860, 3630, .3, .12, 'sine', .156);
+      break;
     case 'dash':
       sweep(2100, 195, .24, .69, 'noise', 0, .04);
       break;

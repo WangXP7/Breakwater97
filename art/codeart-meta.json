@@ -1,6 +1,11 @@
 {
   "asset": "fighters and combat FX",
-  "origin": "code-drawn, no image model",
+  "origin": "YiQi public endpoint, six original art sheets with a Canvas skeletal rig and procedural combat FX",
+  "modelRequested": "gpt-6.2-sol",
+  "master": "refit/master.json",
+  "fallback": "../src/fallback.js",
+  "atlas": "../assets/cast.png",
+  "parts": 58,
   "source": [
     "../src/fighters.js",
     "../src/arena.js"
@@ -9,7 +14,7 @@
     1280,
     720
   ],
-  "height": 160,
+  "approximateStandingHeight": [155, 190],
   "anchor": "between feet",
   "facing": "+X",
   "characters": [
@@ -38,5 +43,5 @@
     "heal"
   ],
   "impactPhase": 0.395,
-  "verification": "../tests/rules.mjs"
+  "verification": ["../tests/figures.mjs", "../tests/refit.mjs", "../tests/web.mjs"]
 }

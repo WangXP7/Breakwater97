@@ -33,6 +33,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
       - name: Build and validate the game
         run: |
+          npm test
           npm run build:web
           node tests/release.mjs
       - name: Sign, publish and verify

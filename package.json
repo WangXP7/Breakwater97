@@ -6,8 +6,12 @@
   "scripts": {
     "build": "node build.mjs",
     "build:web": "node build.mjs --web",
-    "test": "node tests/rules.mjs && node tests/combat.mjs",
+    "test": "node tests/rules.mjs && node tests/combat.mjs && node tests/refit.mjs",
     "test:browser": "node tests/browser.cjs",
+    "test:devices": "node tests/devices.mjs",
+    "test:duels": "node tests/browser.cjs --duels",
+    "test:web": "node tests/web.mjs",
+    "test:figures": "node tests/figures.mjs",
     "test:full": "node tests/browser.cjs --full"
   },
   "devDependencies": {
