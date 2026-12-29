@@ -1,0 +1,42 @@
+{
+  "asset": "fighters and combat FX",
+  "origin": "code-drawn, no image model",
+  "source": [
+    "../src/fighters.js",
+    "../src/arena.js"
+  ],
+  "stage": [
+    1280,
+    720
+  ],
+  "height": 160,
+  "anchor": "between feet",
+  "facing": "+X",
+  "characters": [
+    "hero",
+    "girl",
+    "tank",
+    "punk",
+    "guard",
+    "shooter",
+    "boss"
+  ],
+  "timingSource": "../src/combat.js",
+  "motions": [
+    "idle",
+    "run",
+    "punch",
+    "cross",
+    "kick",
+    "heavy",
+    "guard",
+    "dash",
+    "cast",
+    "ult",
+    "hurt",
+    "ko",
+    "heal"
+  ],
+  "impactPhase": 0.395,
+  "verification": "../tests/rules.mjs"
+}

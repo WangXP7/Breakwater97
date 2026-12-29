@@ -1,0 +1,16 @@
+{
+  "name": "breakwater-97",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/rules.mjs && node tests/combat.mjs",
+    "test:browser": "node tests/browser.cjs",
+    "test:full": "node tests/browser.cjs --full"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1"
+  }
+}

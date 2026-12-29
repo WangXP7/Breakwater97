@@ -1,0 +1,50 @@
+[
+  {
+    "file": ".forge/doctor.json",
+    "id": "python.path",
+    "status": "WARN",
+    "detail": "other python.exe on PATH: ~/AppData/Local/Microsoft/WindowsApps/python.exe",
+    "threshold": null,
+    "remedy": "PowerShell, cmd and Git Bash may resolve different interpreters; run Forge with the one shown in python.version"
+  },
+  {
+    "file": ".forge/doctor.json",
+    "id": "deps.numpy",
+    "status": "FAIL",
+    "detail": "not installed; needed for every image tool",
+    "threshold": null,
+    "remedy": "python -m pip install \"numpy>=1.26\""
+  },
+  {
+    "file": ".forge/doctor.json",
+    "id": "deps.Pillow",
+    "status": "FAIL",
+    "detail": "not installed; needed for every image tool",
+    "threshold": null,
+    "remedy": "python -m pip install \"Pillow>=10.1\""
+  },
+  {
+    "file": ".forge/doctor.json",
+    "id": "deps.scipy",
+    "status": "WARN",
+    "detail": "not installed; needed for faster labelling and keying (forge_core falls back to numpy)",
+    "threshold": null,
+    "remedy": "python -m pip install \"scipy>=1.11\""
+  },
+  {
+    "file": ".forge/runtime.json",
+    "id": "python.path",
+    "status": "WARN",
+    "detail": "other python.exe on PATH: ~/AppData/Local/Programs/Python/Python312/python.exe; ~/AppData/Local/Microsoft/WindowsApps/python.exe",
+    "threshold": null,
+    "remedy": "PowerShell, cmd and Git Bash may resolve different interpreters; run Forge with the one shown in python.version"
+  },
+  {
+    "file": ".forge/runtime.json",
+    "id": "deps.scipy",
+    "status": "WARN",
+    "detail": "not installed; needed for faster labelling and keying (forge_core falls back to numpy)",
+    "threshold": null,
+    "remedy": "python -m pip install \"scipy>=1.11\""
+  }
+]

@@ -1,0 +1,148 @@
+{
+  "version": 2,
+  "viewport": [
+    1280,
+    720
+  ],
+  "coordinates": "foot anchor px; y increases toward viewer",
+  "floor": {
+    "x": [
+      72,
+      1208
+    ],
+    "y": [
+      395,
+      640
+    ],
+    "depth": 1.8
+  },
+  "player": [
+    242,
+    518
+  ],
+  "enemies": [
+    [
+      765,
+      532
+    ],
+    [
+      1022,
+      452
+    ],
+    [
+      964,
+      607
+    ],
+    [
+      611,
+      421
+    ],
+    [
+      1168,
+      532
+    ]
+  ],
+  "stages": [
+    {
+      "background": "../assets/dock.png",
+      "range": [
+        1,
+        9
+      ],
+      "source": [
+        1672,
+        941
+      ],
+      "display": [
+        1280,
+        720
+      ],
+      "boss": 9
+    },
+    {
+      "background": "../assets/market.png",
+      "range": [
+        10,
+        18
+      ],
+      "source": [
+        1672,
+        941
+      ],
+      "display": [
+        1280,
+        720
+      ],
+      "boss": 18
+    },
+    {
+      "background": "../assets/roof.png",
+      "range": [
+        19,
+        27
+      ],
+      "source": [
+        1672,
+        941
+      ],
+      "display": [
+        1280,
+        720
+      ],
+      "boss": 27
+    }
+  ],
+  "route": {
+    "spawn": [
+      640,
+      579
+    ],
+    "gates": [
+      [
+        340,
+        476
+      ],
+      [
+        940,
+        476
+      ]
+    ],
+    "bossGate": [
+      640,
+      476
+    ],
+    "enterTargetY": 494
+  },
+  "objects": {
+    "bonus": [
+      652,
+      511,
+      126
+    ],
+    "zone": [
+      815,
+      508,
+      149
+    ],
+    "drone": [
+      312,
+      505,
+      166
+    ],
+    "tower": [
+      [
+        587,
+        430,
+        42
+      ],
+      [
+        985,
+        572,
+        42
+      ]
+    ]
+  },
+  "exit": "defeat enemies and finish objective",
+  "debug": "index.html#test F2",
+  "validation": "../tests/rules.mjs"
+}

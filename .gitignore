@@ -1,0 +1,4 @@
+.review/
+.forge/
+node_modules/
+*.zip
