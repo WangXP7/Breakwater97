@@ -29,11 +29,14 @@
 
 ```powershell
 npm run build
+npm run build:web
 npm test
 npm run test:browser
 npm run test:full
 node tests/ending.mjs
 ```
+
+网页发布时运行 `npm run build:web`，需要带 libwebp 的 FFmpeg。将新生成的 `dist` 目录作为站点根目录。网页版本独立加载场景和音乐，使用单独的存档键，并关闭测试入口。离线版仍用 `npm run build` 单独生成。
 
 | 想修改的内容 | 入口 |
 | --- | --- |

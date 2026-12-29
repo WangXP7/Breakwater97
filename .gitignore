@@ -2,3 +2,4 @@
 .forge/
 node_modules/
 *.zip
+dist/

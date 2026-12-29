@@ -12,13 +12,13 @@ const screen=document.querySelector('#screen'),layer=document.querySelector('#la
 const art={}
 for(const [k,v] of Object.entries(window.art)){art[k]=new Image();art[k].src=v}
 delete window.art
-const db='breakwater97:1'
+const db=__WEB__?'liegang:97:1':'breakwater97:1'
 let m=fresh(),disk=true
 try{Object.assign(m,JSON.parse(localStorage.getItem(db)||'{}'))}catch{disk=false}
 const s={page:'home',tab:0,fight:null,result:null},trail=[]
 let hot,buttons=[],timer,walker,walking=null,round=0,finish=0,debug=false,last=0
-const test=location.hash==='#test'
-if(test)window.matchState=()=>({page:s.page,run:m.run,fight:s.fight})
+const test=!__WEB__&&location.hash==='#test'
+if(!__WEB__&&test)window.matchState=()=>({page:s.page,run:m.run,fight:s.fight})
 function toast(msg){
  clearTimeout(timer);pop.innerText=msg;pop.style.opacity=1
  timer=setTimeout(()=>pop.style.opacity=0,1900)
@@ -318,7 +318,15 @@ function battle(inp,dt,t){
 function frame(ms){
  const dt=Math.min(.05,(ms-last)/1000),t=ms/1000;last=ms
  const inp=controls.read(s.fight?.p||walker||null)
- backdrop(m.run&&s.page!=='home'?['dock','market','roof'][area(m.run.stage)]:'cover',t)
+ const scene=m.run&&s.page!=='home'?['dock','market','roof'][area(m.run.stage)]:'cover'
+ if(__WEB__&&!art[scene].naturalWidth&&!art[scene].complete){
+  backdrop('cover',t)
+  if(s.page==='combat'||s.page==='route'){
+   words('正在进入赛场…',640,505,29)
+   requestAnimationFrame(frame)
+   return
+  }
+ }else backdrop(scene,t)
  if(s.page==='route')route(inp,dt,t)
  else if(s.page==='combat')battle(inp,dt,t)
  else if(s.page==='setup'){
@@ -328,4 +336,5 @@ function frame(ms){
  }
  requestAnimationFrame(frame)
 }
-Promise.all(Object.values(art).map(i=>i.decode().catch(()=>{}))).then(()=>requestAnimationFrame(frame))
+const firstFrame=__WEB__?[art.cover,art.logo]:Object.values(art)
+Promise.all(firstFrame.map(i=>i.decode().catch(()=>{}))).then(()=>requestAnimationFrame(frame))
